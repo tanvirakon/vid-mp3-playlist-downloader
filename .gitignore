@@ -1,0 +1,13 @@
+# yt-dlp / ffmpeg temp files (leftover from interrupted downloads)
+E:/.__clip_*
+
+# yt-dlp binary — re-download from https://github.com/yt-dlp/yt-dlp/releases
+yt-dlp.exe
+
+# Bundled Node 22 runtime — re-extract from https://nodejs.org/dist/v22/
+tools/
+
+# OS junk
+Thumbs.db
+.DS_Store
+desktop.ini
