@@ -46,15 +46,69 @@ download_video() {
     echo "     <url> 0:4        start at 0:04, rest of video"
     echo "     <url> _ 5:30     from start to 5:30"
     echo "     <url> 0:4 _ 5:30 from 0:04 to 5:30"
-    echo "Paste YouTube URLs (one per line, type 'done' to start):"
+    echo "Paste one or more URLs, then press Enter to download  (Ctrl+C to quit):"
 
-    # Collect URLs
+    # Collect URLs from bracketed paste blocks. Modern terminals wrap pasted
+    # multiline text in ESC[200~ ... ESC[201~ markers; we grab the block up to
+    # the close marker, split into lines (stripping CR, from pasted Windows
+    # newlines), and append non-empty lines. Outside a paste (or in terminals
+    # without bracketed-paste support) we read line by line; a trailing blank
+    # line submits the batch. Escape clears the batch and lets you re-paste.
     urls=()
-    while true; do
-        read -r line
-        [ "$line" = "done" ] && break
-        [ -z "$line" ] && continue
-        urls+=("$line")
+    local P200=$'\e[200~' P201=$'\e[201~'
+    local buf="" in_paste=0 line
+    while IFS= read -r -N1 -d '' ch; do
+        buf+="$ch"
+
+        # Marker detection: `case` with the marker quoted matches it literally
+        # anywhere in the buffer ([[ == ]] would treat `[...]` as a glob).
+        case "$buf" in
+            *"$P200"*) # bracketed-paste OPEN: enter paste mode, drop the marker
+                in_paste=1
+                buf="${buf##*"$P200"}"
+                continue
+                ;;
+        esac
+
+        case "$buf" in
+            *"$P201"*) # bracketed-paste CLOSE: a paste block just finished
+                in_paste=0
+                buf="${buf%%"$P201"*}"
+                # Split the block into lines, strip CR, drop empties, append.
+                while IFS= read -r line; do
+                    [ -z "$line" ] && continue
+                    urls+=("${line//$'\r'/}")
+                done < <(printf '%s\n' "${buf//$'\r'/}")
+                buf=""
+                echo "-> ${#urls[@]} URL(s) queued. Press Enter to download, Esc to re-paste."
+                continue
+                ;;
+        esac
+
+        # Outside a paste block: handle line by line.
+        if [ "$in_paste" -eq 0 ]; then
+            # Escape -> clear the whole batch and re-paste.
+            if [ "$buf" = $'\e' ]; then
+                urls=()
+                echo "Cleared. Paste URLs again, then press Enter to download:"
+                buf=""
+                continue
+            fi
+            # End of a line (LF or CR).
+            if [ "${buf: -1}" = $'\n' ] || [ "${buf: -1}" = $'\r' ]; then
+                line="${buf%?}"          # drop the terminator
+                [ "${line: -1}" = $'\r' ] && line="${line%$'\r'}"
+                buf=""
+                if [ -z "$line" ]; then
+                    # Blank line -> submit the batch.
+                    [ "${#urls[@]}" -gt 0 ] && break
+                    continue
+                fi
+                urls+=("$line")
+                echo "-> ${#urls[@]} URL(s) queued. Press Enter/blank to finish, Esc to clear."
+                continue
+            fi
+        fi
     done
 
     # Remove duplicates (preserve order)
