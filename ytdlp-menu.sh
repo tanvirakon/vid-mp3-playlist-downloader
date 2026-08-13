@@ -74,11 +74,13 @@ download_video() {
             *"$P201"*) # bracketed-paste CLOSE: a paste block just finished
                 in_paste=0
                 buf="${buf%%"$P201"*}"
-                # Split the block into lines, strip CR, drop empties, append.
+                # Split the block into lines, strip CR and control chars, drop empties, append.
                 while IFS= read -r line; do
                     [ -z "$line" ] && continue
-                    urls+=("${line//$'\r'/}")
-                done < <(printf '%s\n' "${buf//$'\r'/}")
+                    line=$(printf '%s' "$line" | tr -d '\r\000-\037')
+                    [ -z "$line" ] && continue
+                    urls+=("$line")
+                done < <(printf '%s\n' "$buf")
                 buf=""
                 echo "-> ${#urls[@]} URL(s) queued. Press Enter to download, Esc to re-paste."
                 continue
@@ -104,6 +106,9 @@ download_video() {
                     [ "${#urls[@]}" -gt 0 ] && break
                     continue
                 fi
+                # Strip control chars that may have been injected during paste
+                line=$(printf '%s' "$line" | tr -d '\000-\037')
+                [ -z "$line" ] && continue
                 urls+=("$line")
                 echo "-> ${#urls[@]} URL(s) queued. Press Enter/blank to finish, Esc to clear."
                 continue
