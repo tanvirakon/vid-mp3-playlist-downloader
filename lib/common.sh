@@ -19,6 +19,7 @@ DEFAULT_AUDIO_FORMAT="mp3"                # mp3 / m4a / opus / wav / flac
 DEFAULT_AUDIO_QUALITY="0"                 # 0=best, 10=worst (libmp3lame VBR scale)
 PLAYLIST_ARCHIVE=""                       # set to a file path to skip already-downloaded, e.g. "$SCRIPT_DIR/playlist-archive.txt"
 CLIP_EXACT_SEEK_WARN_SEC=600              # warn above this many seconds before frame-accurate seek
+TITLE_MAX_CHARS=150                       # truncate %(title)s so the full path stays under Windows' 260-char MAX_PATH
 
 # --- Logging helper ---
 log() {
@@ -37,20 +38,19 @@ banner() {
     echo "=============================================="
 }
 
-# --- Build the common yt-dlp flag prefix (everything before the URL).
+# --- Build the common yt-dlp flags (everything before the URL) into a
+# global array, YDLP_ARGS. The array keeps each flag/value intact even when
+# paths or templates contain spaces (an unquoted `$(...)` would word-split).
 # Usage: build_ytdlp_args <extra_flags...>
 #   $1, $2, ... are extra flags like -f, -o, --download-sections ...
-# Echoes one quoted flag per line, suitable for: cmd $(...)
 build_ytdlp_args() {
-    printf -- '--js-runtimes node:%s\n' "$NODE_RUNTIME"
-    printf -- '--no-playlist\n'
-    printf -- '--continue\n'
-    printf -- '--ignore-errors\n'
-    # any extras passed in
-    local extra
-    for extra in "$@"; do
-        printf -- '%s\n' "$extra"
-    done
+    YDLP_ARGS=(
+        --js-runtimes "node:$NODE_RUNTIME"
+        --no-playlist
+        --continue
+        --ignore-errors
+        "$@"
+    )
 }
 
 # --- Sanitize a string for use as a Windows folder name.

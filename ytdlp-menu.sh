@@ -46,140 +46,211 @@ download_video() {
     echo "     <url> 0:4        start at 0:04, rest of video"
     echo "     <url> _ 5:30     from start to 5:30"
     echo "     <url> 0:4 _ 5:30 from 0:04 to 5:30"
-    read -rp "Paste YouTube URL (optional clip): " input
+    echo "Paste YouTube URLs (one per line, type 'done' to start):"
 
-    parse_section "$input"
-    if [ -z "$URL" ]; then
-        echo "No URL entered."
+    # Collect URLs
+    urls=()
+    while true; do
+        read -r line
+        [ "$line" = "done" ] && break
+        [ -z "$line" ] && continue
+        urls+=("$line")
+    done
+
+    # Remove duplicates (preserve order)
+    declare -A seen
+    unique_urls=()
+    for url in "${urls[@]}"; do
+        if [[ -z "${seen[$url]}" ]]; then
+            seen["$url"]=1
+            unique_urls+=("$url")
+        fi
+    done
+
+    # Exit if no URLs
+    if [ ${#unique_urls[@]} -eq 0 ]; then
+        echo "No URLs entered."
         read -rp "Press Enter..."
         return
     fi
 
-    local is_clip=0
-    [ -n "$START" ] || [ -n "$END" ] && is_clip=1
+    # Download loop
+    success=0
+    failed=0
+    total=${#unique_urls[@]}
+    failed_urls=()
+    for i in "${!unique_urls[@]}"; do
+        input="${unique_urls[$i]}"
+        echo "Downloading $((i+1))/$total: $input"
 
-    echo
-    [ -n "$SECTION_MSG" ] && echo "$SECTION_MSG"
-    echo "Starting download to $OUTPUT_DIR ..."
-    echo
+        parse_section "$input"
+        if [ -z "$URL" ]; then
+            echo "Invalid URL: $input"
+            failed_urls+=("$input")
+            ((failed++))
+            continue
+        fi
 
-    if [ "$is_clip" -eq 0 ]; then
-        # ---- Full video: direct yt-dlp download (live progress) ----
-        local tmplog
+        local is_clip=0
+        [ -n "$START" ] || [ -n "$END" ] && is_clip=1
+
+        echo
+        [ -n "$SECTION_MSG" ] && echo "$SECTION_MSG"
+        echo "Starting download to $OUTPUT_DIR ..."
+        echo
+
+        if [ "$is_clip" -eq 0 ]; then
+            # ---- Full video: direct yt-dlp download (live progress) ---
+            local tmplog
+            tmplog=$(mktemp 2>/dev/null || echo "$SCRIPT_DIR/.lastrun.log")
+            build_ytdlp_args \
+                -f "$DEFAULT_VIDEO_FORMAT" \
+                -o "$OUTPUT_DIR%(title).${TITLE_MAX_CHARS}s [%(id)s].%(ext)s"
+            "$YTDLP" "${YDLP_ARGS[@]}" "$URL" 2>&1 | tee "$tmplog"
+            rc=${PIPESTATUS[0]}
+            if [ "$rc" -ne 0 ]; then
+                log "FAIL video  $URL (rc=$rc)"
+                echo; echo "Download failed (exit code $rc). Check the URL."
+                failed_urls+=("$URL")
+                ((failed++))
+                continue
+            fi
+            log "OK   video  $URL"
+            echo; echo "Download finished. File saved to $OUTPUT_DIR"
+            ((success++))
+            continue
+        fi
+
+        # ---- Clip (reliable method) ---
+        # yt-dlp currently IGNORES the START bound of --download-sections, and
+        # ffmpeg cannot fetch YouTube's signed URLs directly (403). So we:
+        #   1) yt-dlp --download-sections "*00:00:00-END" -> downloads 0..END
+        #   2) ffmpeg trims the head locally (frame-accurate seek when feasible)
+        # We use a FIXED simple source path we control (no filename-encoding
+        # mismatches with ffmpeg), and a yt-dlp --print for the neat name.
+        local tmplog end_arg src final start_sec end_sec dur_sec outname
+        end_arg="${END:-99:59:59}"
         tmplog=$(mktemp 2>/dev/null || echo "$SCRIPT_DIR/.lastrun.log")
-        # shellcheck disable=SC2046
-        "$YTDLP" $(build_ytdlp_args \
+        src="E:/.__clip_src.%(ext)s"
+        final="E:/.__clip_final.mp4"
+
+        build_ytdlp_args \
+            --download-sections "*00:00:00-${end_arg}" \
             -f "$DEFAULT_VIDEO_FORMAT" \
-            -o "$OUTPUT_DIR%(title)s [%(id)s].%(ext)s") \
-            "$URL" 2>&1 | tee "$tmplog"
+            -o "$src"
+        "$YTDLP" "${YDLP_ARGS[@]}" "$URL" 2>&1 | tee "$tmplog"
         rc=${PIPESTATUS[0]}
+
         if [ "$rc" -ne 0 ]; then
-            log "FAIL video  $URL (rc=$rc)"
-            echo; echo "Download failed (exit code $rc). Check the URL."
-            read -rp "Press Enter to return to menu..."; return
+            log "FAIL clip  $URL (rc=$rc)"
+            echo; echo "Download failed (exit code $rc). Check the URL / timestamps."
+            rm -f "E:/.__clip_src".* "E:/.__clip_final".*
+            failed_urls+=("$URL")
+            ((failed++))
+            continue
         fi
-        log "OK   video  $URL"
-        echo; echo "Download finished. File saved to $OUTPUT_DIR"
-        read -rp "Press Enter to return to menu..."; return
-    fi
 
-    # ---- Clip (reliable method) ----
-    # yt-dlp currently IGNORES the START bound of --download-sections, and
-    # ffmpeg cannot fetch YouTube's signed URLs directly (403). So we:
-    #   1) yt-dlp --download-sections "*00:00:00-END" -> downloads 0..END
-    #   2) ffmpeg trims the head locally (frame-accurate seek when feasible)
-    # We use a FIXED simple source path we control (no filename-encoding
-    # mismatches with ffmpeg), and a yt-dlp --print for the neat name.
-    local tmplog end_arg src final start_sec end_sec dur_sec outname
-    end_arg="${END:-99:59:59}"
-    tmplog=$(mktemp 2>/dev/null || echo "$SCRIPT_DIR/.lastrun.log")
-    src="E:/.__clip_src.%(ext)s"
-    final="E:/.__clip_final.mp4"
-
-    # shellcheck disable=SC2046
-    "$YTDLP" $(build_ytdlp_args \
-        --download-sections "*00:00:00-${end_arg}" \
-        -f "$DEFAULT_VIDEO_FORMAT" \
-        -o "$src") \
-        "$URL" 2>&1 | tee "$tmplog"
-    rc=${PIPESTATUS[0]}
-
-    if [ "$rc" -ne 0 ]; then
-        log "FAIL clip  $URL (rc=$rc)"
-        echo; echo "Download failed (exit code $rc). Check the URL / timestamps."
-        rm -f "E:/.__clip_src".* "E:/.__clip_final".*
-        read -rp "Press Enter to return to menu..."; return
-    fi
-
-    # Resolve the real merged source file (webm/mkv) and the neat output name
-    src=$(ls -t "E:/.__clip_src".* 2>/dev/null | grep -vE '\.(part|f[0-9]+)$' | head -1)
-    outname=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
-        --print "filename" -o "$OUTPUT_DIR%(title)s [%(id)s].mp4" \
-        --no-playlist "$URL" 2>/dev/null)
-    [ -z "$src" ] && src=$(ls -t "E:/.__clip_src".* 2>/dev/null | head -1)
-
-    if [ -z "$src" ] || [ ! -f "$src" ]; then
-        log "FAIL clip  $URL (source not found)"
-        echo; echo "Clip source not found after download."
-        rm -f "E:/.__clip_src".* "E:/.__clip_final".*
-        read -rp "Press Enter to return to menu..."; return
-    fi
-
-    if [ -n "$START" ]; then
-        if command -v ffmpeg >/dev/null 2>&1; then
-            start_sec=$(ts_to_sec "$START")
-            if [ -n "$END" ]; then
-                end_sec=$(ts_to_sec "$END")
-                dur_sec=$(( end_sec - start_sec ))
-            else
-                dur_sec=999999   # to end of source
-            fi
-            # Frame-accurate seek: -ss AFTER -i (decodes from 0 then seeks).
-            # Fast on short clips; slow on long ones (re-decodes the head).
-            if [ "$dur_sec" -gt "$CLIP_EXACT_SEEK_WARN_SEC" ] && [ "$dur_sec" -lt 999999 ]; then
-                echo
-                echo "Note: clip is ~$(( dur_sec / 60 )) min. Frame-accurate seek will"
-                echo "      re-decode the head, which is slow. (Keyframe seek would be"
-                echo "      faster but lands on the nearest keyframe.)"
-                read -rp "      Continue with exact seek? [Y/n] " ans
-                case "${ans:-Y}" in
-                    n|N) echo "Aborted."; rm -f "$src" "E:/.__clip_src".* "E:/.__clip_final".*
-                         read -rp "Press Enter..."; return ;;
-                esac
-            fi
-            echo; echo "Trimming clip head (ffmpeg, exact seek)..."
-            ffmpeg -y -nostdin -i "$src" -ss "$START" -t "$dur_sec" \
-                -c:v libx264 -crf 18 -c:a aac -movflags +faststart "$final"
-            rm -f "$src" "E:/.__clip_src".*
-            if [ -n "$outname" ] && [ -f "$final" ]; then
-                mv -f "$final" "$outname" 2>/dev/null && final="$outname"
-            fi
-        else
-            echo "WARNING: ffmpeg not found; clip kept as 0..end."
-            final="$src"
-        fi
-    else
-        # end-only: the 0..END source is already the clip
+        # Resolve the real merged source file (webm/mkv) and the neat output name
+        src=$(ls -t "E:/.__clip_src".* 2>/dev/null | grep -vE '\.(part|f[0-9]+)$' | head -1)
+        outname=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
+            --windows-filenames \
+            --print "filename" -o "$OUTPUT_DIR%(title).${TITLE_MAX_CHARS}s [%(id)s].%(ext)s" \
+            --no-playlist \
+            -- "$URL" 2>/dev/null)
+        
+        # Windows-filename: replace U+2556 (╖) and U+FF5C (|) and other illegal chars with underscore
         if [ -n "$outname" ]; then
-            mv -f "$src" "$outname" 2>/dev/null && final="$outname" || final="$src"
-        else
-            final="$src"
+            # Remove specific Unicode illegal characters
+            safe_name=$(echo "$outname" | tr -d '╖')
+            safe_name=$(echo "$safe_name" | tr -d '|')
+            # Replace Windows-illegal characters with underscore
+            safe_name=$(echo "$safe_name" | sed 's/[<>:"\\/|?*]/_/g')
+            # Remove trailing dots and spaces (Windows rejects folder names ending in them)
+            safe_name=$(echo "$safe_name" | sed 's/\.[.]*//; s/[.]$//')
+            safe_name=$(echo "$safe_name" | sed 's/[[:space:]]*$//')
+            safe_name="${safe_name}"
+            outname="${safe_name}"
         fi
-        rm -f "E:/.__clip_src".*
-    fi
+        [ -z "$src" ] && src=$(ls -t "E:/.__clip_src".* 2>/dev/null | head -1)
 
-    if [ -n "$final" ] && [ -f "$final" ] && command -v ffprobe >/dev/null 2>&1; then
-        local dur
-        dur=$(ffprobe -v error -show_entries format=duration \
-            -of default=noprint_wrappers=1:nokey=1 "$final")
-        if [ -n "$dur" ]; then
-            printf 'Total length : %s\n' "$(printf '%02d:%02d:%02d' $(( ${dur%.*} / 3600 )) $(( (${dur%.*} % 3600) / 60 )) $(( ${dur%.*} % 60 )) )"
+        if [ -z "$src" ] || [ ! -f "$src" ]; then
+            log "FAIL clip  $URL (source not found)"
+            echo; echo "Clip source not found after download."
+            rm -f "E:/.__clip_src".* "E:/.__clip_final".*
+            failed_urls+=("$URL")
+            ((failed++))
+            continue
         fi
-        echo "Saved        : $final"
+
+        if [ -n "$START" ]; then
+            if command -v ffmpeg >/dev/null 2>&1; then
+                start_sec=$(ts_to_sec "$START")
+                if [ -n "$END" ]; then
+                    end_sec=$(ts_to_sec "$END")
+                    dur_sec=$(( end_sec - start_sec ))
+                else
+                    dur_sec=999999   # to end of source
+                fi
+                # Frame-accurate seek: -ss AFTER -i (decodes from 0 then seeks).
+                # Fast on short clips; slow on long ones (re-decodes the head).
+                if [ "$dur_sec" -gt "$CLIP_EXACT_SEEK_WARN_SEC" ] && [ "$dur_sec" -lt 999999 ]; then
+                    echo
+                    echo "Note: clip is ~$(( dur_sec / 60 )) min. Frame-accurate seek will"
+                    echo "      re-decode the head, which is slow. (Keyframe seek would be"
+                    echo "      faster but lands on the nearest keyframe.)"
+                    read -rp "      Continue with exact seek? [Y/n] " ans
+                    case "${ans:-Y}" in
+                        n|N) echo "Aborted."; rm -f "$src" "E:/.__clip_src".* "E:/.__clip_final".*
+                              failed_urls+=("$URL")
+                              ((failed++))
+                              continue ;;
+                    esac
+                fi
+                echo; echo "Trimming clip head (ffmpeg, exact seek)..."
+                ffmpeg -y -nostdin -i "$src" -ss "$START" -t "$dur_sec" \
+                    -c:v libx264 -crf 18 -c:a aac -movflags +faststart "$final"
+                rm -f "$src" "E:/.__clip_src".*
+                if [ -n "$outname" ] && [ -f "$final" ]; then
+                    mv -f "$final" "$outname" 2>/dev/null && final="$outname"
+                fi
+            else
+                echo "WARNING: ffmpeg not found; clip kept as 0..end."
+                final="$src"
+            fi
+        else
+            # end-only: the 0..END source is already the clip
+            if [ -n "$outname" ]; then
+                mv -f "$src" "$outname" 2>/dev/null && final="$outname" || final="$src"
+            else
+                final="$src"
+            fi
+            rm -f "E:/.__clip_src".*
+        fi
+
+        if [ -n "$final" ] && [ -f "$final" ] && command -v ffprobe >/dev/null 2>&1; then
+            local dur
+            dur=$(ffprobe -v error -show_entries format=duration \
+                -of default=noprint_wrappers=1:nokey=1 "$final")
+            if [ -n "$dur" ]; then
+                printf 'Total length : %s\n' "$(printf '%02d:%02d:%02d' $(( ${dur%.*} / 3600 )) $(( (${dur%.*} % 3600) / 60 )) $(( ${dur%.*} % 60 )) )"
+            fi
+            echo "Saved        : $final"
+        fi
+        log "OK   clip   $URL ${SECTION_MSG}"
+        echo
+        echo "Download finished. File saved to $OUTPUT_DIR"
+        ((success++))
+        continue
+    done
+
+    # Summary
+    echo "Finished. $success/$total succeeded, $failed failed."
+    if [ $failed -gt 0 ]; then
+        echo "Failed URLs:"
+        for url in "${failed_urls[@]}"; do
+            echo "  - $url"
+        done
     fi
-    log "OK   clip   $URL ${SECTION_MSG}"
-    echo
-    echo "Download finished. File saved to $OUTPUT_DIR"
     read -rp "Press Enter to return to menu..."
 }
 
