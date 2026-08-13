@@ -158,6 +158,7 @@ download_video() {
             local tmplog
             tmplog=$(mktemp 2>/dev/null || echo "$SCRIPT_DIR/.lastrun.log")
             build_ytdlp_args \
+                --windows-filenames \
                 -f "$DEFAULT_VIDEO_FORMAT" \
                 -o "$OUTPUT_DIR%(title).${TITLE_MAX_CHARS}s [%(id)s].%(ext)s"
             "$YTDLP" "${YDLP_ARGS[@]}" "$URL" 2>&1 | tee "$tmplog"
@@ -393,6 +394,7 @@ download_audio() {
     local out
     out=$("$YTDLP" \
         --js-runtimes "node:$NODE_RUNTIME" \
+        --windows-filenames \
         -x --audio-format "$DEFAULT_AUDIO_FORMAT" --audio-quality "$DEFAULT_AUDIO_QUALITY" \
         -o "$OUTPUT_DIR%(title)s [%(id)s].%(ext)s" \
         --no-playlist \
