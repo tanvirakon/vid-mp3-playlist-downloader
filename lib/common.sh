@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # common.sh — shared config & helpers for the YouTube downloader
-# Sourced by ytdlp-menu.sh
+# Sourced by ytdlp.sh
 
 # --- Paths (auto-detected from this file's location) ---
 # Resolves to the folder ytdlp-menu.sh lives in, regardless of where the
@@ -10,6 +10,13 @@ if [ -z "$SCRIPT_DIR" ]; then
 fi
 YTDLP="$SCRIPT_DIR/yt-dlp.exe"
 NODE_RUNTIME="$SCRIPT_DIR/tools/node22/node.exe"
+# yt-dlp.exe is a Windows binary, but SCRIPT_DIR comes from `pwd` in Git Bash
+# as a Unix-style path (/e/...). MSYS2 auto-converts standalone path args, yet
+# the path embedded in --js-runtimes node:<path> is left as-is, so yt-dlp
+# cannot find node and prints "No supported JavaScript runtime could be found".
+if command -v cygpath >/dev/null 2>&1; then
+    NODE_RUNTIME=$(cygpath -w "$NODE_RUNTIME")
+fi
 PLUGIN_DIR="$SCRIPT_DIR/yt-dlp-plugins"
 LOG_FILE="$SCRIPT_DIR/log.txt"
 
