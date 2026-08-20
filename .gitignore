@@ -7,6 +7,13 @@ yt-dlp.exe
 # Bundled Node 22 runtime — re-extract from https://nodejs.org/dist/v22/
 tools/
 
+# Runtime logs
+log.txt
+
+# Python cache from plugins
+__pycache__/
+*.pyc
+
 # OS junk
 Thumbs.db
 .DS_Store

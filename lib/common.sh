@@ -10,6 +10,7 @@ if [ -z "$SCRIPT_DIR" ]; then
 fi
 YTDLP="$SCRIPT_DIR/yt-dlp.exe"
 NODE_RUNTIME="$SCRIPT_DIR/tools/node22/node.exe"
+PLUGIN_DIR="$SCRIPT_DIR/yt-dlp-plugins"
 LOG_FILE="$SCRIPT_DIR/log.txt"
 
 # --- Defaults (edit here if you need to change anything) ---
@@ -46,6 +47,7 @@ banner() {
 build_ytdlp_args() {
     YDLP_ARGS=(
         --js-runtimes "node:$NODE_RUNTIME"
+        --plugin-dirs "$PLUGIN_DIR"
         --no-playlist
         --continue
         --ignore-errors

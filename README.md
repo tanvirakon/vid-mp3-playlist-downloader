@@ -22,7 +22,7 @@ No Python needed. No installation. Just run the menu.
 
 ```bash
 cd /e/code\ i\ write/ytdlp
-bash ytdlp-menu.sh
+bash ytdlp.sh
 ```
 
 You'll see:
@@ -84,7 +84,7 @@ single bad item doesn't kill the rest (`--ignore-errors`).
 ```
 ytdlp/
 ├── yt-dlp.exe            # standalone yt-dlp binary  [NOT in repo, see Setup]
-├── ytdlp-menu.sh         # the CLI menu (entry point)
+├── ytdlp.sh              # the CLI menu (entry point)
 ├── lib/
 │   └── common.sh         # paths, banner, logging helpers
 ├── tools/
@@ -154,6 +154,10 @@ To change the output directory, edit `OUTPUT_DIR` in `lib/common.sh`.
 
 ## Notes
 
+- Keep `yt-dlp.exe` up to date. YouTube changes frequently, and older versions
+  can stop working with errors like `HTTP Error 403: Forbidden`. Download the
+  latest `yt-dlp.exe` from the [official releases](https://github.com/yt-dlp/yt-dlp/releases)
+  and replace the one in this folder.
 - The provided `cookies.txt` was removed — it was rotated/expired and
   was breaking even public downloads. Re-add it only if you need
   age-restricted / members-only content (export fresh cookies from your

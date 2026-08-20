@@ -214,6 +214,7 @@ download_video() {
         # Resolve the real merged source file (webm/mkv) and the neat output name
         src=$(ls -t "E:/.__clip_src".* 2>/dev/null | grep -vE '\.(part|f[0-9]+)$' | head -1)
         outname=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
+            --plugin-dirs "$PLUGIN_DIR" \
             --windows-filenames \
             --print "filename" -o "$OUTPUT_DIR%(title).${TITLE_MAX_CHARS}s [%(id)s].%(ext)s" \
             --no-playlist \
@@ -400,6 +401,7 @@ download_audio() {
     local out
     out=$("$YTDLP" \
         --js-runtimes "node:$NODE_RUNTIME" \
+        --plugin-dirs "$PLUGIN_DIR" \
         --windows-filenames \
         --restrict-filenames \
         -x --audio-format "$DEFAULT_AUDIO_FORMAT" --audio-quality "$DEFAULT_AUDIO_QUALITY" \
@@ -451,9 +453,11 @@ download_playlist() {
     echo "Fetching playlist info..."
     local pl_title pl_count
     pl_title=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
+        --plugin-dirs "$PLUGIN_DIR" \
         --flat-playlist --print "%(playlist_title)s" --no-warnings \
         -- "$url" 2>/dev/null | head -1)
     pl_count=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
+        --plugin-dirs "$PLUGIN_DIR" \
         --flat-playlist --print "%(playlist_index)s" --no-warnings \
         -- "$url" 2>/dev/null | grep -cE '^[0-9]+$')
 
@@ -494,6 +498,7 @@ download_playlist() {
     local -a common_args
     common_args=(
         --js-runtimes "node:$NODE_RUNTIME"
+        --plugin-dirs "$PLUGIN_DIR"
         --yes-playlist
         --continue
         --ignore-errors
