@@ -140,6 +140,10 @@ download_video() {
     failed_urls=()
     for i in "${!unique_urls[@]}"; do
         input="${unique_urls[$i]}"
+        # Brief pause between successive URLs to reduce Facebook rate-limiting.
+        if [ "$i" -gt 0 ] && [ "$BATCH_DELAY" -gt 0 ]; then
+            sleep "$BATCH_DELAY"
+        fi
         echo "Downloading $((i+1))/$total: $input"
 
         parse_section "$input"
@@ -167,20 +171,19 @@ download_video() {
                 --restrict-filenames \
                 -f "$DEFAULT_VIDEO_FORMAT" \
                 -o "$OUTPUT_DIR%(title).${TITLE_MAX_CHARS}s [%(id)s].%(ext)s"
-            "$YTDLP" "${YDLP_ARGS[@]}" "$URL" 2>&1 | tee "$tmplog"
-            rc=${PIPESTATUS[0]}
+            run_ytdlp_with_retry "$tmplog" "$URL" "${YDLP_ARGS[@]}"
+            rc=$?
             if [ "$rc" -ne 0 ]; then
                 log "FAIL video  $URL (rc=$rc)"
                 echo; echo "Download failed (exit code $rc). Check the URL."
                 failed_urls+=("$URL")
                 ((failed++))
-                continue
+            else
+                log "OK   video  $URL"
+                echo; echo "Download finished. File saved to $OUTPUT_DIR"
+                ((success++))
             fi
-            log "OK   video  $URL"
-            echo; echo "Download finished. File saved to $OUTPUT_DIR"
-            ((success++))
-            continue
-        fi
+        else
 
         # ---- Clip (reliable method) ---
         # yt-dlp currently IGNORES the START bound of --download-sections, and
@@ -199,8 +202,8 @@ download_video() {
             --download-sections "*00:00:00-${end_arg}" \
             -f "$DEFAULT_VIDEO_FORMAT" \
             -o "$src"
-        "$YTDLP" "${YDLP_ARGS[@]}" "$URL" 2>&1 | tee "$tmplog"
-        rc=${PIPESTATUS[0]}
+        run_ytdlp_with_retry "$tmplog" "$URL" "${YDLP_ARGS[@]}"
+        rc=$?
 
         if [ "$rc" -ne 0 ]; then
             log "FAIL clip  $URL (rc=$rc)"
@@ -215,6 +218,8 @@ download_video() {
         src=$(ls -t "E:/.__clip_src".* 2>/dev/null | grep -vE '\.(part|f[0-9]+)$' | head -1)
         outname=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
             --plugin-dirs "$PLUGIN_DIR" \
+            --impersonate "$DEFAULT_IMPERSONATE" \
+            "${COOKIE_ARGS[@]}" \
             --windows-filenames \
             --print "filename" -o "$OUTPUT_DIR%(title).${TITLE_MAX_CHARS}s [%(id)s].%(ext)s" \
             --no-playlist \
@@ -303,6 +308,7 @@ download_video() {
         echo "Download finished. File saved to $OUTPUT_DIR"
         ((success++))
         continue
+        fi
     done
 
     # Summary
@@ -402,6 +408,8 @@ download_audio() {
     out=$("$YTDLP" \
         --js-runtimes "node:$NODE_RUNTIME" \
         --plugin-dirs "$PLUGIN_DIR" \
+        --impersonate "$DEFAULT_IMPERSONATE" \
+        "${COOKIE_ARGS[@]}" \
         --windows-filenames \
         --restrict-filenames \
         -x --audio-format "$DEFAULT_AUDIO_FORMAT" --audio-quality "$DEFAULT_AUDIO_QUALITY" \
@@ -454,10 +462,14 @@ download_playlist() {
     local pl_title pl_count
     pl_title=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
         --plugin-dirs "$PLUGIN_DIR" \
+        --impersonate "$DEFAULT_IMPERSONATE" \
+        "${COOKIE_ARGS[@]}" \
         --flat-playlist --print "%(playlist_title)s" --no-warnings \
         -- "$url" 2>/dev/null | head -1)
     pl_count=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
         --plugin-dirs "$PLUGIN_DIR" \
+        --impersonate "$DEFAULT_IMPERSONATE" \
+        "${COOKIE_ARGS[@]}" \
         --flat-playlist --print "%(playlist_index)s" --no-warnings \
         -- "$url" 2>/dev/null | grep -cE '^[0-9]+$')
 
@@ -499,6 +511,8 @@ download_playlist() {
     common_args=(
         --js-runtimes "node:$NODE_RUNTIME"
         --plugin-dirs "$PLUGIN_DIR"
+        --impersonate "$DEFAULT_IMPERSONATE"
+        "${COOKIE_ARGS[@]}"
         --yes-playlist
         --continue
         --ignore-errors

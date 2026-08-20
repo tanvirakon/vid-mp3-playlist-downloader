@@ -25,9 +25,13 @@ OUTPUT_DIR="E:/"
 DEFAULT_VIDEO_FORMAT="bv*+ba/b"          # best video + best audio, merged (DASH, 4K/1080p60+)
 DEFAULT_AUDIO_FORMAT="mp3"                # mp3 / m4a / opus / wav / flac
 DEFAULT_AUDIO_QUALITY="0"                 # 0=best, 10=worst (libmp3lame VBR scale)
+DEFAULT_IMPERSONATE="chrome"              # browser fingerprint to impersonate (helps with Facebook blocks)
+BATCH_DELAY=3                             # seconds to wait between URLs (reduces Facebook rate-limiting); set 0 to disable
 PLAYLIST_ARCHIVE=""                       # set to a file path to skip already-downloaded, e.g. "$SCRIPT_DIR/playlist-archive.txt"
 CLIP_EXACT_SEEK_WARN_SEC=600              # warn above this many seconds before frame-accurate seek
 TITLE_MAX_CHARS=150                       # truncate %(title)s so the full path stays under Windows' 260-char MAX_PATH
+COOKIES_FILE="$SCRIPT_DIR/cookies.txt"    # Netscape-format cookies.txt; used if present (see README)
+COOKIES_FROM_BROWSER=""                   # fallback: e.g. "edge" / "brave" / "firefox" (browser must be closed)
 
 # --- Logging helper ---
 log() {
@@ -46,20 +50,65 @@ banner() {
     echo "=============================================="
 }
 
+# --- Build cookie/auth flags into global array COOKIE_ARGS.
+# Prefer a local Netscape cookies.txt file; fall back to browser extraction
+# only if the file is missing and COOKIES_FROM_BROWSER is set.
+build_cookie_args() {
+    COOKIE_ARGS=()
+    if [ -f "$COOKIES_FILE" ]; then
+        COOKIE_ARGS=(--cookies "$COOKIES_FILE")
+    elif [ -n "$COOKIES_FROM_BROWSER" ]; then
+        COOKIE_ARGS=(--cookies-from-browser "$COOKIES_FROM_BROWSER")
+    fi
+}
+
 # --- Build the common yt-dlp flags (everything before the URL) into a
 # global array, YDLP_ARGS. The array keeps each flag/value intact even when
 # paths or templates contain spaces (an unquoted `$(...)` would word-split).
 # Usage: build_ytdlp_args <extra_flags...>
 #   $1, $2, ... are extra flags like -f, -o, --download-sections ...
 build_ytdlp_args() {
+    build_cookie_args
     YDLP_ARGS=(
         --js-runtimes "node:$NODE_RUNTIME"
         --plugin-dirs "$PLUGIN_DIR"
+        --impersonate "$DEFAULT_IMPERSONATE"
+        "${COOKIE_ARGS[@]}"
         --no-playlist
         --continue
         --ignore-errors
         "$@"
     )
+}
+
+# --- Run yt-dlp and retry on transient Facebook "Cannot parse data" errors.
+# Usage: run_ytdlp_with_retry <log_file> <url> <ytdlp_arg>...
+# Returns yt-dlp's exit code from the final attempt.
+run_ytdlp_with_retry() {
+    local tmplog="$1"
+    local url="$2"
+    shift 2
+    local max_attempts=3 attempt=1 delay=5 rc
+
+    while true; do
+        "$YTDLP" "$@" "$url" 2>&1 | tee "$tmplog"
+        rc=${PIPESTATUS[0]}
+        if [ "$rc" -eq 0 ]; then
+            return 0
+        fi
+        if [ "$attempt" -ge "$max_attempts" ]; then
+            return "$rc"
+        fi
+        # Only retry the specific transient Facebook parsing error.
+        if grep -q 'Cannot parse data' "$tmplog"; then
+            echo
+            echo "Facebook parse failed, retrying in ${delay}s (attempt $attempt/$max_attempts)..."
+            sleep "$delay"
+            attempt=$((attempt + 1))
+        else
+            return "$rc"
+        fi
+    done
 }
 
 # --- Sanitize a string for use as a Windows folder name.
@@ -97,3 +146,6 @@ sanitize_folder() {
     [ -z "$s" ] && s="playlist"
     printf '%s' "$s"
 }
+
+# Pre-compute cookie flags so callers in ytdlp.sh can reuse them directly.
+build_cookie_args
