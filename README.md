@@ -143,9 +143,9 @@ To change the output directory, edit `OUTPUT_DIR` in `lib/common.sh`.
   is missing or broken. Check that `tools/node22/node.exe` exists and
   runs. If YouTube changed again, re-bundle a newer Node.
 - **"Cannot parse data" on a Facebook Reel you can watch in browser** →
-  Facebook is serving yt-dlp a login page. Export your Facebook cookies
-  to `cookies.txt` in this folder (Netscape format) while you are logged
-  in, then retry. See `cookies.txt.example` for the expected format.
+  Facebook is serving yt-dlp a login page; the script re-tries and
+  impersonates Chrome, but login-only Reels without a browser session may
+  still fail.
 - **"ffmpeg not found"** → Install ffmpeg and add `C:\ffmpeg\bin` to
   your `PATH`.
 - **Clip output is wrong length** → Look for leftover
@@ -162,11 +162,6 @@ To change the output directory, edit `OUTPUT_DIR` in `lib/common.sh`.
   can stop working with errors like `HTTP Error 403: Forbidden`. Download the
   latest `yt-dlp.exe` from the [official releases](https://github.com/yt-dlp/yt-dlp/releases)
   and replace the one in this folder.
-- The script will automatically use a `cookies.txt` file in this folder
-  (Netscape format) if you place one there. This is required for some
-  Facebook Reels that are only visible when logged in, and useful for
-  age-restricted / members-only content. Export fresh cookies from your
-  browser while logged in (see `cookies.txt.example`).
 - `yt-dlp`'s `--download-sections` flag ignores the start bound on
   current YouTube, so clips use a two-step method: download `0..END`,
   then trim the head locally with ffmpeg. Frame-accurate seek can be

@@ -10,9 +10,6 @@ tools/
 # Runtime logs
 log.txt
 
-# User's browser cookies (sensitive, session-specific)
-cookies.txt
-
 # Python cache from plugins
 __pycache__/
 *.pyc
