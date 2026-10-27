@@ -219,7 +219,6 @@ download_video() {
         outname=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
             --plugin-dirs "$PLUGIN_DIR" \
             --impersonate "$DEFAULT_IMPERSONATE" \
-            "${COOKIE_ARGS[@]}" \
             --windows-filenames \
             --print "filename" -o "$OUTPUT_DIR%(title).${TITLE_MAX_CHARS}s [%(id)s].%(ext)s" \
             --no-playlist \
@@ -409,7 +408,6 @@ download_audio() {
         --js-runtimes "node:$NODE_RUNTIME" \
         --plugin-dirs "$PLUGIN_DIR" \
         --impersonate "$DEFAULT_IMPERSONATE" \
-        "${COOKIE_ARGS[@]}" \
         --windows-filenames \
         --restrict-filenames \
         -x --audio-format "$DEFAULT_AUDIO_FORMAT" --audio-quality "$DEFAULT_AUDIO_QUALITY" \
@@ -463,13 +461,11 @@ download_playlist() {
     pl_title=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
         --plugin-dirs "$PLUGIN_DIR" \
         --impersonate "$DEFAULT_IMPERSONATE" \
-        "${COOKIE_ARGS[@]}" \
         --flat-playlist --print "%(playlist_title)s" --no-warnings \
         -- "$url" 2>/dev/null | head -1)
     pl_count=$("$YTDLP" --js-runtimes "node:$NODE_RUNTIME" \
         --plugin-dirs "$PLUGIN_DIR" \
         --impersonate "$DEFAULT_IMPERSONATE" \
-        "${COOKIE_ARGS[@]}" \
         --flat-playlist --print "%(playlist_index)s" --no-warnings \
         -- "$url" 2>/dev/null | grep -cE '^[0-9]+$')
 
@@ -512,7 +508,6 @@ download_playlist() {
         --js-runtimes "node:$NODE_RUNTIME"
         --plugin-dirs "$PLUGIN_DIR"
         --impersonate "$DEFAULT_IMPERSONATE"
-        "${COOKIE_ARGS[@]}"
         --yes-playlist
         --continue
         --ignore-errors
