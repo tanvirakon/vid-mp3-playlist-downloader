@@ -30,8 +30,6 @@ BATCH_DELAY=3                             # seconds to wait between URLs (reduce
 PLAYLIST_ARCHIVE=""                       # set to a file path to skip already-downloaded, e.g. "$SCRIPT_DIR/playlist-archive.txt"
 CLIP_EXACT_SEEK_WARN_SEC=600              # warn above this many seconds before frame-accurate seek
 TITLE_MAX_CHARS=150                       # truncate %(title)s so the full path stays under Windows' 260-char MAX_PATH
-COOKIES_FILE="$SCRIPT_DIR/cookies.txt"    # Netscape-format cookies.txt; used if present (see README)
-COOKIES_FROM_BROWSER=""                   # fallback: e.g. "edge" / "brave" / "firefox" (browser must be closed)
 
 # --- Logging helper ---
 log() {
@@ -50,30 +48,16 @@ banner() {
     echo "=============================================="
 }
 
-# --- Build cookie/auth flags into global array COOKIE_ARGS.
-# Prefer a local Netscape cookies.txt file; fall back to browser extraction
-# only if the file is missing and COOKIES_FROM_BROWSER is set.
-build_cookie_args() {
-    COOKIE_ARGS=()
-    if [ -f "$COOKIES_FILE" ]; then
-        COOKIE_ARGS=(--cookies "$COOKIES_FILE")
-    elif [ -n "$COOKIES_FROM_BROWSER" ]; then
-        COOKIE_ARGS=(--cookies-from-browser "$COOKIES_FROM_BROWSER")
-    fi
-}
-
 # --- Build the common yt-dlp flags (everything before the URL) into a
 # global array, YDLP_ARGS. The array keeps each flag/value intact even when
 # paths or templates contain spaces (an unquoted `$(...)` would word-split).
 # Usage: build_ytdlp_args <extra_flags...>
 #   $1, $2, ... are extra flags like -f, -o, --download-sections ...
 build_ytdlp_args() {
-    build_cookie_args
     YDLP_ARGS=(
         --js-runtimes "node:$NODE_RUNTIME"
         --plugin-dirs "$PLUGIN_DIR"
         --impersonate "$DEFAULT_IMPERSONATE"
-        "${COOKIE_ARGS[@]}"
         --no-playlist
         --continue
         --ignore-errors
@@ -146,6 +130,3 @@ sanitize_folder() {
     [ -z "$s" ] && s="playlist"
     printf '%s' "$s"
 }
-
-# Pre-compute cookie flags so callers in ytdlp.sh can reuse them directly.
-build_cookie_args
